@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student Resource and Notes Sharing Platform</title>
+<style>
+:root{color-scheme:light;--bg:#f4f6fb;--card:#fff;--ink:#1c2440;--mute:#55607d;--accent:#3b4cc0;--on:#fff;--line:#d3d9ea}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111527;--card:#1b2138;--ink:#e9edfa;--mute:#aab3d0;--accent:#94a2ff;--on:#111527;--line:#313a5c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:60rem;margin:auto;padding:1.25rem}
+h1{font-size:clamp(1.7rem,5vw,2.6rem);line-height:1.15}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem}
+.row{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr))}
+label{display:block;font-size:.9rem;color:var(--mute)}
+input,select,button{width:100%;font:inherit;padding:.55rem;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--accent);color:var(--on);cursor:pointer;margin-top:.75rem}
+a{color:var(--accent)}
+h3{margin:0 0 .25rem}
+.card p{margin:.25rem 0;color:var(--mute);overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>Student Resource and Notes Sharing Platform</h1>
+<p id="mode"></p>
+
+<h2>Share your notes</h2>
+<form class="card" id="form">
+  <div class="row">
+    <label>Title<input name="title" required maxlength="80"></label>
+    <label>Subject<select name="subject"></select></label>
+    <label>Your name<input name="author" required maxlength="40"></label>
+    <label>PDF file<input name="file" type="file" accept="application/pdf" required></label>
+    <label>Class passcode<input name="code" type="password"></label>
+  </div>
+  <button>Upload notes</button>
+  <p id="status" aria-live="polite"></p>
+</form>
+
+<h2>Find notes</h2>
+<div class="row">
+  <label>Search<input id="search" type="search" placeholder="Title or author"></label>
+  <label>Subject<select id="filter"><option value="">All subjects</option></select></label>
+</div>
+<p id="empty"></p>
+<div class="row" id="list"></div>
+</main>
+<script>
+// Paste your Lambda Function URL here. Empty means demo mode.
+const API_URL = "";
+const $ = s => document.querySelector(s);
+const form = $("#form");
+["Cloud Computing","Programming","Database Systems","Networking","Mathematics","Other"].forEach(s => {
+  form.subject.add(new Option(s)); $("#filter").add(new Option(s));
+});
+$("#mode").textContent = API_URL ? "Upload, search and download study notes." : "Demo mode: uploads disappear when you reload the page.";
+let notes = [];
+
+function render() {
+  const q = $("#search").value.toLowerCase(), f = $("#filter").value;
+  const shown = notes.filter(n => (!f || n.subject === f) && (n.title + " " + n.author).toLowerCase().includes(q));
+  $("#empty").textContent = shown.length ? "" : "No notes found. Upload the first one.";
+  $("#list").replaceChildren(...shown.map(n => {
+    const card = document.createElement("div");
+    card.className = "card";
+    const add = (tag, text) => { const e = document.createElement(tag); e.textContent = text; card.append(e); return e; };
+    add("h3", n.title);
+    add("p", n.subject + ", shared by " + n.author);
+    const a = add("a", "Download PDF");
+    a.href = n.url; a.download = n.title + ".pdf"; a.target = "_blank";
+    return card;
+  }));
+}
+
+async function load() {
+  if (API_URL) {
+    try {
+      const r = await fetch(API_URL);
+      if (!r.ok) throw new Error();
+      notes = await r.json();
+    } catch { $("#mode").textContent = "Could not load notes. Check the API address and CORS settings."; }
+  }
+  render();
+}
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  const file = form.file.files[0], status = $("#status");
+  if (file.type !== "application/pdf" || file.size > 10e6) { status.textContent = "Choose a PDF smaller than 10 MB."; return; }
+  const note = { title: form.title.value, subject: form.subject.value, author: form.author.value };
+  status.textContent = "Uploading…";
+  try {
+    if (API_URL) {
+      const r = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...note, code: form.code.value }) });
+      if (!r.ok) throw new Error("The passcode or details were rejected.");
+      const { uploadUrl } = await r.json();
+      const up = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": "application/pdf" }, body: file });
+      if (!up.ok) throw new Error("The file upload failed.");
+      await load();
+    } else {
+      notes.unshift({ ...note, url: URL.createObjectURL(file) });
+      render();
+    }
+    form.reset();
+    status.textContent = "Notes uploaded.";
+  } catch (err) { status.textContent = err.message; }
+};
+$("#search").oninput = $("#filter").onchange = render;
+load();
+</script>
+</body>
+</html>
